@@ -34,6 +34,8 @@ checkCurrentEmail();
 
 let phishCatcherPanel = null;
 let phishCatcherReopenTab = null;
+let phishCatcherPanelReady = false;
+let phishCatcherPanelReadyResolver = null;
 
 function createAnalysisPanel() {
   // Reuse the existing panel if it was already created.
@@ -99,6 +101,21 @@ function createAnalysisPanel() {
 
 // Listen for the popup's close button.
 window.addEventListener("message", (event) => {
+  
+  // Mark the panel as ready when analysis_popup.js finishes loading.
+  if (
+    event.source === phishCatcherPanel?.contentWindow &&
+    event.data?.type === "PHISHCATCHER_PANEL_READY"
+  ) {
+    phishCatcherPanelReady = true;
+
+    if (phishCatcherPanelReadyResolver) {
+      phishCatcherPanelReadyResolver();
+      phishCatcherPanelReadyResolver = null;
+    }
+
+    return;
+  }
   if (
     event.source === phishCatcherPanel?.contentWindow &&
     event.data?.type === "PHISHCATCHER_CLOSE"
@@ -192,6 +209,17 @@ function phishcatcherHighlightLinks(flagged) {
 
 // Analyze Email Button Tester (it's a work in progress)
 
+// Wait until the analysis panel is ready to receive messages.
+function waitForPanelReady() {
+  if (phishCatcherPanelReady) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve) => {
+    phishCatcherPanelReadyResolver = resolve;
+  });
+}
+
   // analyze email button 
   function createAnalyzeButton() {
 
@@ -225,7 +253,7 @@ function phishcatcherHighlightLinks(flagged) {
   button.style.boxShadow = "0 2px 8px rgba(0,0,0,0.15)";
 
   // when button is clicked
-  button.addEventListener("click", () => {
+  button.addEventListener("click", async () => {
 
     console.log("PhishCatcher Analyze button clicked.");
     // update
@@ -246,6 +274,9 @@ function phishcatcherHighlightLinks(flagged) {
       alert("Could not find the email ID.");
       return;
     }
+
+    // Wait until the panel is ready before starting the analysis.
+    await waitForPanelReady();
 
     console.log("Analyzing email:", messageId);
     // Tell the PhishCatcher panel a new analysis is starting.

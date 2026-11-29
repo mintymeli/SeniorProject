@@ -78,6 +78,12 @@ function showRemediation(remediation) {
   document.getElementById("actions-result").hidden = false;
 }
 
+// Tell content.js when the analysis panel is ready.
+window.parent.postMessage(
+  { type: "PHISHCATCHER_PANEL_READY" },
+  "*"
+);
+
 /* Receive email headers from content.js */
 window.addEventListener("message", (event) => {
 
