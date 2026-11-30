@@ -1,8 +1,9 @@
-
 import base64
 import httpx
 import time
 import ipaddress
+import threading
+import functools
 from urllib.parse import quote
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +14,60 @@ from config import URLSCAN_API_KEY
 from config import URLHAUS_API_KEY
 from config import MALWAREBAZAAR_API_KEY
 from config import ABUSEIPDB_API_KEY
+
+
+# ----- Result cache and IPQS credit guard -----
+
+# Remembers good results for a while, so analyzing the same email again
+# does not spend more API lookups (IPQS and VirusTotal free plans are small)
+CACHE_SECONDS = 3600
+_CACHE = {}
+_CACHE_LOCK = threading.Lock()
+
+# Statuses that should never be remembered, because they may work next time
+_NOT_CACHED = {"Error", "Pending", "Submission failed", "Rate limited"}
+
+
+def _cached(func):
+    """Cache a lookup by its first argument (URL or hash). Errors are not cached."""
+
+    @functools.wraps(func)
+    def wrapper(item):
+        key = (func.__name__, item)
+        now = time.time()
+
+        with _CACHE_LOCK:
+            hit = _CACHE.get(key)
+            if hit and now - hit[0] < CACHE_SECONDS:
+                return dict(hit[1])
+
+        result = func(item)
+
+        failed = (
+            "error" in result
+            or result.get("status") in _NOT_CACHED
+            or result.get("url_status") == "Error"
+        )
+
+        if not failed:
+            with _CACHE_LOCK:
+                _CACHE[key] = (now, dict(result))
+
+        return result
+
+    return wrapper
+
+
+# When IPQS says the account is out of credits (or flagged), stop calling it
+# for a while so every email is not slowed down by requests that will fail
+IPQS_PAUSE_SECONDS = 600
+_ipqs_paused_until = 0.0
+
+
+def _ipqs_account_problem(message):
+    """True if an IPQS error message means the account cannot be used right now."""
+    text = str(message).lower()
+    return any(word in text for word in ("credit", "duplicate", "insufficient", "quota"))
 
 
 # ----- VirusTotal Analysis -----
@@ -67,6 +122,7 @@ def _handle_error(response, indicator):
 # ----- VirusTotal URL Analysis -----
 
 # Looks up a VT report for links
+@_cached
 def analyze_url_virustotal(url):
 
     if not VIRUSTOTAL_API_KEY:
@@ -142,6 +198,7 @@ def analyze_url_virustotal(url):
 # ----- VT Hash Analysis -----
 
 # Looks up hash in VT
+@_cached
 def analyze_hash_virustotal(file_hash):
 
     if not VIRUSTOTAL_API_KEY:
@@ -195,6 +252,7 @@ def analyze_hash_virustotal(file_hash):
 # ----- IPQualityScore URL Analysis -----
 
 # Checks a URL using IPQS
+@_cached
 def analyze_url_ipqs(url):
 
     # Check if the IPQS key is not configured
@@ -203,6 +261,15 @@ def analyze_url_ipqs(url):
             "url": url,
             "status": "Error",
             "error": "IPQS API key is not configured."
+        }
+
+    # Skips IPQS for a while after it reported a credit or account problem
+    global _ipqs_paused_until
+    if time.time() < _ipqs_paused_until:
+        return {
+            "url": url,
+            "status": "Error",
+            "error": "IPQS is unavailable (out of credits or account problem)."
         }
 
     # Encode the URL so it can be sent to the IPQS API
@@ -230,13 +297,16 @@ def analyze_url_ipqs(url):
 
         # Check if IPQS reported an error with the analysis
         if data.get("success") is False:
+            message = data.get("message", "IPQS could not analyze this URL.")
+
+            # Out of credits or flagged account: pause IPQS instead of retrying
+            if _ipqs_account_problem(message):
+                _ipqs_paused_until = time.time() + IPQS_PAUSE_SECONDS
+
             return {
                 "url": url,
                 "status": "Error",
-                "error": data.get(
-                    "message",
-                    "IPQS could not analyze this URL."
-                )
+                "error": message
             }
 
         # Returns URL's safety status and domain age from the results
@@ -373,6 +443,7 @@ def get_domain_info(domain):
 # ----- URLscan.io URL Analysis -----
 
 # Submits a URL to URLscan and retrives it's completed report
+@_cached
 def analyze_urlscan(url):
 
     # Checks if the URLscan API key is configured
@@ -517,6 +588,7 @@ def analyze_urlscan(url):
 # ----- URLhaus Analysis -----
     
 # Checks whether a URL is listed in the URLhaus malware database
+@_cached
 def analyze_url_urlhaus(url):
 
     # Checks if the API key is configured
@@ -626,6 +698,7 @@ def analyze_url_urlhaus(url):
 # ----- MalwareBazaar Analysis -----
 
 # Checks if an attachment hash is listed in MalwareBazaar
+@_cached
 def analyze_hash_malwarebazaar(file_hash):
 
     # Checks if the API key is available

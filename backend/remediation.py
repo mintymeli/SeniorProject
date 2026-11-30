@@ -14,7 +14,8 @@ INCLUDE_PHRASES = False     # True would also include short trigger phrases (red
 MAX_ACTIONS = 4
 MAX_WHY_CHARS = 300
 CALL_AI_ONLY_FOR = {"medium", "high"}
-AI_MODEL = "gemini-3.5-flash-lite"
+# Tried in order. If one is overloaded (503) or fails, the next one is used.
+AI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
 AI_TEMPERATURE = 0.2
 AI_MAX_TOKENS = 600         # headroom in case the model spends some on thinking
 AI_TIMEOUT = 15
@@ -493,8 +494,8 @@ def build_user_prompt(payload: dict, steps: list[dict], level: str) -> str:
                       separators=(",", ":"))
  
  
-def ask_ai(payload: dict, steps: list[dict], level: str):
-    """Return the AI's parsed JSON. Raises on any problem (the caller falls back to the playbook)."""
+def ask_ai(payload: dict, steps: list[dict], level: str, model: str):
+    """Return the AI's parsed JSON from one model. Raises on any problem."""
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY is not set")
  
@@ -508,7 +509,7 @@ def ask_ai(payload: dict, steps: list[dict], level: str):
         },
     }
     response = httpx.post(
-        GEMINI_URL.format(model=AI_MODEL),
+        GEMINI_URL.format(model=model),
         headers={"x-goog-api-key": GEMINI_API_KEY},
         json=body,
         timeout=AI_TIMEOUT,
@@ -618,10 +619,13 @@ def get_remediation(payload: dict) -> dict:
  
     ai_result = None
     if AI_ENABLED and level in CALL_AI_ONLY_FOR:
-        try:
-            ai_result = validate_ai_output(ask_ai(payload, steps, level))
-        except Exception as error:               # any API problem -> use the playbook
-            print("AI remediation unavailable:", type(error).__name__, str(error)[:120])
+        for model in AI_MODELS:                  # try each model until one works
+            try:
+                ai_result = validate_ai_output(ask_ai(payload, steps, level, model))
+                if ai_result:
+                    break
+            except Exception as error:           # overloaded or failing -> try the next model
+                print(f"AI model {model} unavailable:", type(error).__name__, str(error)[:120])
         if ai_result and ai_result["verdict"] == "likely_safe":
             ai_result = None                     # never let the AI call a medium or high rule-based risk safe
  
