@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware 
 from email_checks import analyze_attachments, analyze_sender_and_recipients, attachment_texts
 from threat_intel import analyze_tools, vt_result
@@ -133,7 +133,13 @@ def extract_attachment_hashes(payload):
 @app.post("/analyze")
 async def analyze_email(request: Request):
     # 1. Catch the raw JSON payload coming from background.js
-    email_json = await request.json()
+    try:
+        email_json = await request.json()
+    except Exception:
+        raise HTTPException(
+            status_code=400,
+            detail="Could not read email data."
+        )
     
     # 2. Navigate to where Google stores headers inside the JSON
     headers = email_json.get('payload', {}).get('headers', [])

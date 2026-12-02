@@ -108,6 +108,9 @@ async function analyzeEmail(messageId) {
     });
     
     const analysisResult = await backendResponse.json();
+    if (!backendResponse.ok) {
+      throw new Error(analysisResult.detail || "Email analysis failed.");
+    }
     console.log("PhishCatcher Analysis Verdict:", analysisResult);
 
     // Hand the result back so content.js can highlight the flagged phrases
@@ -115,7 +118,8 @@ async function analyzeEmail(messageId) {
 
   } catch (error) {
     console.error("Error processing email in background script:", error);
-    return { error: String(error) };
+    // return { error: String(error) };
+    throw error;
   }
 }
 
