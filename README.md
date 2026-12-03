@@ -17,8 +17,13 @@ PhishCatcher is a Chrome extension designed to help users identify potentially s
 
 - Google Chrome
 - Gmail account
-- Internet connection
+- Stable Internet connection
+- Visual Studio Code
 
 ## Installation: 
 
 ## How to Run:
+
+### Backend
+
+### Chrome Extension
