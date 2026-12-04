@@ -41,8 +41,8 @@ SENSITIVE_PHRASES = [
 URL_PATTERN = re.compile(r"https?://[^\s<>\"')\]]+", re.IGNORECASE)
 
 
+# The sentence that contains text[start:end], trimmed if it is very long.
 def sentence_around(text: str, start: int, end: int, max_len: int = 220) -> str:
-    """The sentence that contains text[start:end], trimmed if it is very long."""
     left = max(text.rfind(c, 0, start) for c in ".!?")
     rights = [i for i in (text.find(c, end) for c in ".!?") if i != -1]
     right = min(rights) + 1 if rights else len(text)
@@ -53,11 +53,9 @@ def sentence_around(text: str, start: int, end: int, max_len: int = 220) -> str:
     return sentence
 
 
+# Finds the exact words that trigger each rule, with the sentence they sit in.
+# Returns {finding type: [{"phrase": ..., "sentence": ...}, ...]} for the rules that fired.
 def collect_evidence(clean: str) -> dict[str, list[dict]]:
-    """
-    Finds the exact words that trigger each rule, with the sentence they sit in.
-    Returns {finding type: [{"phrase": ..., "sentence": ...}, ...]} for the rules that fired.
-    """
     found = {"Urgency Language": [], "Generic Greeting": [], "Sensitive Info Request": []}
 
     def add(kind: str, match: re.Match):
@@ -86,8 +84,8 @@ def collect_evidence(clean: str) -> dict[str, list[dict]]:
     return {kind: items for kind, items in found.items() if items}
 
 
+# Pull URLs from the raw body (before HTML is stripped, so href links are kept).
 def extract_links(body: str) -> list[str]:
-    """Pull URLs from the raw body (before HTML is stripped, so href links are kept)."""
     seen = []
     for url in URL_PATTERN.findall(body):
         url = url.rstrip(".,;")
@@ -96,16 +94,16 @@ def extract_links(body: str) -> list[str]:
     return seen
 
 
+# Strip HTML tags so the model reads the message, not markup.
 def clean_body(text: str) -> str:
-    """Strip HTML tags so the model reads the message, not markup."""
     text = re.sub(r"(?is)<(script|style).*?>.*?</\1>", " ", text)
     text = re.sub(r"(?s)<[^>]+>", " ", text)
     text = html.unescape(text)
     return re.sub(r"\s+", " ", text).strip()
 
 
+# Loads the model once, then scores email bodies.
 class BodyAnalyzer:
-    """Loads the model once, then scores email bodies."""
 
     def __init__(self, threshold: float = 0.7):
         self.threshold = threshold
@@ -125,8 +123,8 @@ class BodyAnalyzer:
         probs = self.class_probabilities(body)
         return sum(probs[i] for i in PHISHING_INDICES)
 
+    # Returns findings shaped like PhishingIndicator (type, description, severity).
     def analyze(self, body: str) -> list[dict]:
-        """Returns findings shaped like PhishingIndicator (type, description, severity)."""
         findings = []
 
         # Don't score empty or near-empty text: the model leans "phishing" on it,

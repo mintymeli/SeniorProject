@@ -8,7 +8,7 @@ import httpx
  
 from config import GEMINI_API_KEY
  
-# ===== AREA: SETTINGS =====
+# AREA: SETTINGS
 AI_ENABLED = True           # False = playbook only, no API calls
 INCLUDE_PHRASES = False     # True would also include short trigger phrases (redacted)
 MAX_ACTIONS = 4
@@ -21,7 +21,7 @@ AI_MAX_TOKENS = 600         # headroom in case the model spends some on thinking
 AI_TIMEOUT = 15
 NEW_DOMAIN_DAYS = 30        # a site younger than this is a warning sign
  
-# ===== AREA: FINDING CODES =====
+# AREA: FINDING CODES
 # finding "type" -> (category, short code)
 FINDING_CODES = {
     "Message Wording": ("body", "wording"),
@@ -37,8 +37,8 @@ IGNORED_TYPES = {"No Readable Text"}
 SEVERITY_CODE = {"High": "H", "Medium": "M", "Low": "L"}
 # Link and file reputation results are coded in summarize_intel() below.
  
-# ===== AREA: PLAYBOOK =====
-# Framework-based steps, in priority order. TODO: verify each source section.
+# AREA: PLAYBOOK
+# Steps based on general CISA and NIST phishing/incident-response guidance, in priority order.
 SOURCES = {
     "nist800-61": "NIST SP 800-61 (Computer Security Incident Handling Guide)",
     "nist-csf": "NIST Cybersecurity Framework 2.0 (Respond / Recover)",
@@ -108,24 +108,24 @@ PLAYBOOK = {
     },
 }
  
-# ===== AREA: REDACTION =====
+# AREA: REDACTION
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _URL = re.compile(r"https?://([^\s/<>\"')]+)[^\s<>\"')]*", re.IGNORECASE)
 _PHONE = re.compile(r"(?<!\d)(?:\+?\d{1,2}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}(?!\d)")
  
  
+# Remove emails, phone numbers, and link paths (keeps only the link's domain).
 def redact(text: str) -> str:
-    """Remove emails, phone numbers, and link paths (keeps only the link's domain)."""
     text = _EMAIL.sub("[EMAIL]", text or "")
     text = _URL.sub(lambda m: "[LINK:" + m.group(1).lower() + "]", text)
     text = _PHONE.sub("[PHONE]", text)
     return text[:80]
-# AREA: REDACTION (reserved) - names, and keyed hashes (HMAC) if senders must be told apart
+# AREA: REDACTION (future work) - names, and keyed hashes (HMAC) if senders must be told apart
  
  
-# ===== AREA: PAYLOAD (the only thing the AI will see) =====
+# AREA: PAYLOAD (the only thing the AI will see)
+# SPF / DKIM / DMARC status across all Authentication-Results headers (any pass wins).
 def parse_auth(auth_results: list[str]) -> dict:
-    """SPF / DKIM / DMARC status across all Authentication-Results headers (any pass wins)."""
     status = {"spf": "none", "dkim": "none", "dmarc": "none"}
     for header in auth_results or []:
         for mech, result in re.findall(r"\b(spf|dkim|dmarc)=(\w+)", header, re.IGNORECASE):
@@ -152,8 +152,8 @@ def _num(value) -> float:
 _SECOND_LEVEL = {"co", "com", "org", "net", "edu", "gov", "ac"}
 
 
+# my.pacific.edu -> pacific.edu (handles names like example.co.uk).
 def registered_domain(host: str) -> str:
-    """my.pacific.edu -> pacific.edu (handles names like example.co.uk)."""
     parts = (host or "").lower().strip(".").split(".")
     if len(parts) <= 2:
         return ".".join(parts)
@@ -165,14 +165,14 @@ def registered_domain(host: str) -> str:
 _UNIT_DAYS = {"year": 365, "month": 30, "week": 7, "day": 1, "hour": 0, "minute": 0}
 
 
+# '18 years ago' -> 6570 days. None when it can't be read.
 def _age_from_text(text):
-    """'18 years ago' -> 6570 days. None when it can't be read."""
     match = re.search(r"(\d+)\s*(year|month|week|day|hour|minute)", str(text or ""), re.IGNORECASE)
     return int(match.group(1)) * _UNIT_DAYS[match.group(2).lower()] if match else None
 
 
+# '2025-09-01' -> days since then. None when there is no date.
 def _age_from_date(text):
-    """'2025-09-01' -> days since then. None when there is no date."""
     match = re.search(r"(\d{4})-(\d{2})-(\d{2})", str(text or ""))
     if not match:
         return None
@@ -183,18 +183,16 @@ def _age_from_date(text):
     return (datetime.now(timezone.utc).replace(tzinfo=None) - created).days
 
 
+# True when a link goes to the sender's own organization (instructure.com mail linking to pacific.instructure.com).
 def _is_own_site(domain, own: str) -> bool:
-    """True when a link goes to the sender's own organization (instructure.com mail linking to pacific.instructure.com)."""
     return bool(own) and isinstance(domain, str) and registered_domain(domain) == own
 
 
+# Turns VirusTotal / IPQS / URLscan / URLhaus / MalwareBazaar results into severities and a few facts.
+# Returns {"link": 0|2|3, "file": 0|2|3, "link_ok": bool, "file_ok": bool,
+#          "link_clean": bool, "link_new": bool, "same_org": True|False|None}.
+# Only these codes leave this function, never the URLs or hashes.
 def summarize_intel(results, sender: str = "") -> dict:
-    """
-    Turns VirusTotal / IPQS / URLscan / URLhaus / MalwareBazaar results into severities and a few facts.
-    Returns {"link": 0|2|3, "file": 0|2|3, "link_ok": bool, "file_ok": bool,
-             "link_clean": bool, "link_new": bool, "same_org": True|False|None}.
-    Only these codes leave this function, never the URLs or hashes.
-    """
     out = {"link": 0, "file": 0, "link_ok": False, "file_ok": False,
            "link_clean": False, "link_new": False, "same_org": None}
     results = results or {}
@@ -267,11 +265,9 @@ def summarize_intel(results, sender: str = "") -> dict:
     return out
 
 
+# Which links the reputation checks flagged, and why, so the extension can highlight them in the email.
+# Returns [{"url", "severity": "high" | "medium", "reasons": [...]}]. Links that look fine are left out.
 def flagged_links(results, from_header: str = "") -> list[dict]:
-    """
-    Which links the reputation checks flagged, and why, so the extension can highlight them in the email.
-    Returns [{"url", "severity": "high" | "medium", "reasons": [...]}]. Links that look fine are left out.
-    """
     found: dict[str, dict] = {}
     own = registered_domain(sender_domain(from_header))
 
@@ -319,10 +315,10 @@ def flagged_links(results, from_header: str = "") -> list[dict]:
     return list(found.values())
 
 
+# Compact summary: codes and severities only. No subject, body, names, or addresses.
 def build_payload(body_findings, attachment_findings, sender_findings,
                   auth_results=None, from_header="", url_count=0, attachment_kinds=None,
                   reply_to="", intel=None, in_spam=False) -> dict:
-    """Compact summary: codes and severities only. No subject, body, names, or addresses."""
     findings = []
     for finding in list(body_findings or []) + list(attachment_findings or []) + list(sender_findings or []):
         ftype = finding.get("type", "")
@@ -388,13 +384,13 @@ def payload_key(payload: dict) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
  
  
-# ===== AREA: RISK LEVEL (rule-based) =====
+# AREA: RISK LEVEL (rule-based)
 def _is_spam(payload: dict) -> bool:
     return any(f[1] == "in_spam" for f in payload["f"])
 
 
+# Wording is the only strong warning sign, and every link checked clean and leads to the sender's own organization.
 def reassured(payload: dict) -> bool:
-    """Wording is the only strong warning sign, and every link checked clean and leads to the sender's own organization."""
     strong = [f for f in payload["f"] if f[2] in {"H", "M"} and f[1] != "in_spam"]
     return (bool(strong) and all(f[0] == "body" for f in strong)
             and payload.get("intel", {}).get("links") == "clean"
@@ -435,8 +431,8 @@ def _join(items: list[str]) -> str:
     return ", ".join(items[:-1]) + (", or " if len(items) > 2 else " or ") + items[-1]
  
  
+# Only mention links or attachments when the email actually has them.
 def _wording(payload: dict) -> dict:
-    """Only mention links or attachments when the email actually has them."""
     has_links, has_files = payload["urls"] > 0, bool(payload["attach"])
     if has_links and has_files:
         avoid = "Don't click links or open attachments."
@@ -467,7 +463,7 @@ def select_playbook(payload: dict) -> list[dict]:
     ]
  
  
-# ===== AREA: AI API (Gemini) =====
+# AREA: AI API (Gemini)
 # Sends ONLY the coded payload + matched steps. Expects JSON back:
 #   {"verdict": "likely_phishing|suspicious|likely_safe", "why": "...", "actions": ["..."]}
 SYSTEM_PROMPT = (
@@ -494,8 +490,8 @@ def build_user_prompt(payload: dict, steps: list[dict], level: str) -> str:
                       separators=(",", ":"))
  
  
+# Return the AI's parsed JSON from one model. Raises on any problem.
 def ask_ai(payload: dict, steps: list[dict], level: str, model: str):
-    """Return the AI's parsed JSON from one model. Raises on any problem."""
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY is not set")
  
@@ -521,13 +517,13 @@ def ask_ai(payload: dict, steps: list[dict], level: str, model: str):
     return json.loads(text)
  
  
-# ===== AREA: VALIDATION =====
+# AREA: VALIDATION
 ALLOWED_VERDICTS = {"likely_phishing", "suspicious", "likely_safe"}
 _NEEDS_IT_TEAM = re.compile(r"\bIT\b|(?i:security team|security department|administrator|help ?desk)")
 
 
+# Small businesses may have no IT staff, so advice that points to one is rejected.
 def _mentions_it_team(text: str) -> bool:
-    """Small businesses may have no IT staff, so advice that points to one is rejected."""
     return bool(_NEEDS_IT_TEAM.search(text))
  
  
@@ -545,9 +541,9 @@ def validate_ai_output(data):
     return {"verdict": data["verdict"], "why": why.strip()[:MAX_WHY_CHARS], "actions": actions}
  
  
-# ===== AREA: CACHE =====
+# AREA: CACHE
 _cache: dict[str, dict] = {}     # same findings -> same advice, no repeat API calls
-# AREA: CACHE (reserved) - save to disk so it survives restarts
+# AREA: CACHE (future work) - save to disk so it survives restarts
  
 SIGN_TEXT = {                       # finding code -> plain words
     "wording": "the wording resembles scam emails",
@@ -569,8 +565,8 @@ SIGN_TEXT = {                       # finding code -> plain words
 }
 
 
+# 'Gmail already filed it as spam, and the wording resembles scam emails.' (strongest signs first)
 def describe_signs(payload: dict) -> str:
-    """'Gmail already filed it as spam, and the wording resembles scam emails.' (strongest signs first)"""
     order = {"H": 0, "M": 1, "L": 2}
     phrases = []
     for _, code, severity in sorted(payload["f"], key=lambda f: order.get(f[2], 3)):
@@ -587,13 +583,11 @@ def describe_signs(payload: dict) -> str:
 LEVEL_TO_VERDICT = {"none": "likely_safe", "low": "likely_safe", "medium": "suspicious", "high": "likely_phishing"}
  
  
-# ===== AREA: MAIN ENTRY POINT (main.py calls this) =====
+# AREA: MAIN ENTRY POINT (main.py calls this)
+# Returns {"risk_level", "verdict", "source", "why", "actions", "references"}.
+# risk_level is always rule-based. The advice comes from the AI when it is on and valid,
+# otherwise from the playbook.
 def get_remediation(payload: dict) -> dict:
-    """
-    Returns {"risk_level", "verdict", "source", "why", "actions", "references"}.
-    risk_level is always rule-based. The advice comes from the AI when it is on and valid,
-    otherwise from the playbook.
-    """
     level = rule_level(payload)
     note = " Link or file reputation checks could not run." if "unavailable" in payload.get("intel", {}).values() else ""
  

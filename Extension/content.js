@@ -310,17 +310,18 @@ function waitForPanelReady() {
           return;
         }
         
-        if (response?.success === false) {
-          phishCatcherPanel?.contentWindow?.postMessage(
-            {
-              type: "PHISHCATCHER_ANALYSIS_ERROR",
-              error: response.error || "Analysis couldn't be completed. Please try again."
-            },
-            "*"
-          );
-        
-          return;
-        }
+        if (response?.success === false || response?.error || !response?.headers) {
+  console.log("PhishCatcher: analysis failed:", response?.error);
+  phishCatcherPanel?.contentWindow?.postMessage(
+    {
+      type: "PHISHCATCHER_ANALYSIS_ERROR",
+      error: "Analysis couldn't be completed. Please try again."
+    },
+    "*"
+  );
+
+  return;
+}
 
         // Check whether headers reached content.js
         console.log("Headers received in content.js:", response?.headers);

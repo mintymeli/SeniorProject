@@ -33,7 +33,7 @@ closeButton.addEventListener("click", () => {
 
 // Risk summary and "What to do" tab (result comes from remediation.py)
 const RISK_TEXT = {
-  none: ["No warning signs found", "Our checks didn't find anything suspicious in this email.", "Low risk"],
+  none: ["No warning signs found", "Our checks didn't find anything suspicious in this email.", "Clean"],
   low: ["Looks mostly routine", "Only minor warning signs were found.", "Low risk"],
   medium: ["Be careful with this email", "Some warning signs were found. Check before you click or reply.", "Medium risk"],
   high: ["This email looks risky", "Several warning signs were found. Don't click links or open attachments.", "High risk"]
